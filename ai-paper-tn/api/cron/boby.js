@@ -7,6 +7,29 @@ const supabase = createClient(supabaseUrl, supabaseServiceKey);
 const resendApiKey = process.env.RESEND_API_KEY;
 const resend = new Resend(resendApiKey);
 
+function stripHtml(text = '') {
+  return text.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function extractTag(block, tagNames) {
+  for (const tag of tagNames) {
+    const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+    if (match && match[1]) {
+      const cleaned = stripHtml(match[1]);
+      if (cleaned) return cleaned;
+    }
+  }
+  return '';
+}
+
+function extractLink(block) {
+  const atomLink = block.match(/<link[^>]*href=["']([^"']+)["'][^>]*\/?>/i);
+  if (atomLink && atomLink[1]) return atomLink[1].trim();
+  const rssLink = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+  if (rssLink && rssLink[1]) return stripHtml(rssLink[1]);
+  return '';
+}
+
 async function fetchRSSFeed(url) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), 5000);
@@ -15,14 +38,16 @@ async function fetchRSSFeed(url) {
 
 function parseProductHuntFeed(xmlText) {
   const tools = [];
-  const re = /<item>([\s\S]*?)<\/item>/g;
+  const blockRegex = /<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi;
   let m;
-  while ((m = re.exec(xmlText)) !== null) {
-    const i = m[1];
-    const nm = i.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>/);
-    const lk = i.match(/<link>(.*?)<\/link>/);
-    const ds = i.match(/<description><!\[CDATA\[(.*?)\]\]><\/description>/);
-    if (nm && lk) tools.push({ name: nm[1].trim(), website_url: lk[1].trim(), description: ds ? ds[1].replace(/<[^>]*>/g, '').trim() : '' });
+  while ((m = blockRegex.exec(xmlText)) !== null) {
+    const block = m[1];
+    const name = extractTag(block, ['title']);
+    const websiteUrl = extractLink(block);
+    const description = extractTag(block, ['description', 'content', 'summary']);
+    if (name && websiteUrl) {
+      tools.push({ name, website_url: websiteUrl, description });
+    }
   }
   return tools;
 }
@@ -76,10 +101,6 @@ async function verifyWebsite(url) {
   catch { return false; } finally { clearTimeout(t); }
 }
 
-async function insertNotification(userId, content) {
-  await supabase.from('notifications').insert({ user_id: userId, content, type: 'boby_report', seen: false });
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Méthode non autorisée' });
@@ -99,7 +120,7 @@ export default async function handler(req, res) {
   let newTools = [];
   let flaggedTools = [];
 
-  const { data: runRow } = await supabase.from('boby_runs').insert({
+  const { data: runRow, error: runInsertError } = await supabase.from('boby_runs').insert({
     ran_at: startedAt,
     status: 'running',
     added_count: 0,
@@ -107,12 +128,19 @@ export default async function handler(req, res) {
     flagged_count: 0,
     notes: 'Démarrage exécution'
   }).select('id').single();
-  if (runRow && runRow.id) runId = runRow.id;
+
+  if (runInsertError) {
+    console.error('Erreur insert boby_runs:', runInsertError);
+    errors.push(`boby_runs insert: ${runInsertError.message}`);
+  } else if (runRow?.id) {
+    runId = runRow.id;
+  }
 
   try {
     const feedUrl = 'https://www.producthunt.com/feed?category=artificial-intelligence';
     const feedText = await fetchRSSFeed(feedUrl);
     const candidateTools = parseProductHuntFeed(feedText);
+    console.log('Candidats RSS trouvés:', candidateTools.length);
 
     for (const tool of candidateTools.slice(0, 10)) {
       if (addedCount >= 2) break;
@@ -164,13 +192,24 @@ export default async function handler(req, res) {
 
     const status = errors.length > 0 && addedCount === 0 && checkedCount === 0 ? 'error' : 'success';
     const notes = [
+      `Candidats: ${candidateTools.length}`,
       `Ajoutés: ${addedCount}`,
       `Vérifiés: ${checkedCount}`,
       `Signalés: ${flaggedCount}`,
       ...errors
     ].join(' | ');
 
-    await supabase.from('boby_runs').update({ status, added_count: addedCount, checked_count: checkedCount, flagged_count: flaggedCount, notes }).eq('id', runId);
+    const { error: runUpdateError } = await supabase.from('boby_runs').update({
+      status,
+      added_count: addedCount,
+      checked_count: checkedCount,
+      flagged_count: flaggedCount,
+      notes
+    }).eq('id', runId);
+
+    if (runUpdateError) {
+      console.error('Erreur update boby_runs:', runUpdateError);
+    }
 
     const adminEmail = process.env.ADMIN_EMAIL || 'kbeyaelias@gmail.com';
     const summary = `BOBY: ${addedCount} nouvelles fiches (brouillon), ${checkedCount} vérifiées, ${flaggedCount} signalées.`;
@@ -191,11 +230,27 @@ export default async function handler(req, res) {
       });
     } catch (emailErr) { console.error('Erreur email Resend:', emailErr); }
 
-    return res.status(200).json({ success: true, runId, added: addedCount, checked: checkedCount, flagged: flaggedCount, errors: errors.length });
+    return res.status(200).json({
+      success: true,
+      runId,
+      runInsertError: runInsertError?.message || null,
+      runUpdateError: runUpdateError?.message || null,
+      candidates: candidateTools.length,
+      added: addedCount,
+      checked: checkedCount,
+      flagged: flaggedCount,
+      errors: errors.length
+    });
 
   } catch (err) {
     console.error('Erreur BOBY:', err);
-    await supabase.from('boby_runs').update({ status: 'error', added_count: addedCount, checked_count: checkedCount, flagged_count: flaggedCount, notes: `Erreur fatale: ${err.message}` }).eq('id', runId);
+    await supabase.from('boby_runs').update({
+      status: 'error',
+      added_count: addedCount,
+      checked_count: checkedCount,
+      flagged_count: flaggedCount,
+      notes: `Erreur fatale: ${err.message}`
+    }).eq('id', runId);
     return res.status(500).json({ error: err.message });
   }
 }
