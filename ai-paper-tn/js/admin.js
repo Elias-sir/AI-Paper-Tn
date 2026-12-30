@@ -627,6 +627,160 @@ searchInput.addEventListener("input", (e) => {
 
 
 
+// -------------------- BROUILLONS BOBY --------------------
+async function publishAI(id) {
+  const { error } = await supabase
+    .from('ai_tools')
+    .update({ status: 'published' })
+    .eq('id', id);
+
+  if (error) return console.error('Erreur publication IA:', error);
+
+  fetchBobyDrafts();
+  fetchAIs();
+  fetchAIsCount();
+}
+
+async function markReviewOk(id) {
+  const { error } = await supabase
+    .from('ai_tools')
+    .update({ needs_review: false })
+    .eq('id', id);
+
+  if (error) return console.error('Erreur marquage OK:', error);
+
+  fetchBobyDrafts();
+}
+
+async function fetchBobyDrafts() {
+  const draftList = document.getElementById('boby-draft-list');
+  const reviewList = document.getElementById('boby-review-list');
+  if (!draftList || !reviewList) return;
+
+  // 1️⃣ Brouillons (status = draft)
+  const { data: drafts, error: draftsError } = await supabase
+    .from('ai_tools')
+    .select('*')
+    .eq('status', 'draft')
+    .order('created_at', { ascending: false });
+
+  if (draftsError) console.error('Erreur fetch brouillons BOBY:', draftsError);
+
+  const draftCount = (drafts || []).length;
+  const draftBadge = document.getElementById('boby-draft-count');
+  const draftTotal = document.getElementById('boby-draft-total');
+  if (draftBadge) draftBadge.textContent = draftCount;
+  if (draftTotal) draftTotal.textContent = draftCount;
+
+  draftList.innerHTML = '';
+  (drafts || []).forEach(ai => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span><strong>${ai.name}</strong> [${ai.category || '?'}] - ${ai.website_url || 'lien manquant'}</span>`;
+
+    const actions = document.createElement('span');
+    actions.className = 'boby-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.textContent = 'Éditer';
+    editBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      editAI(ai);
+    });
+
+    const publishBtn = document.createElement('button');
+    publishBtn.textContent = 'Publier';
+    publishBtn.addEventListener('click', async () => {
+      publishBtn.disabled = true;
+      publishBtn.textContent = '⏳ Publication...';
+      await publishAI(ai.id);
+    });
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.textContent = 'Supprimer';
+    deleteBtn.addEventListener('click', async () => {
+      const confirmed = confirm(`⚠️ Voulez-vous vraiment supprimer "${ai.name}" ?`);
+      if (!confirmed) return;
+      deleteBtn.disabled = true;
+      deleteBtn.textContent = '🗑️ Suppression...';
+      await deleteAI(ai.id);
+      fetchBobyDrafts();
+    });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(publishBtn);
+    actions.appendChild(deleteBtn);
+    li.appendChild(actions);
+    draftList.appendChild(li);
+  });
+
+  // 2️⃣ Fiches à vérifier (needs_review = true)
+  const { data: review, error: reviewError } = await supabase
+    .from('ai_tools')
+    .select('*')
+    .eq('needs_review', true)
+    .order('last_verified_at', { ascending: false });
+
+  if (reviewError) console.error('Erreur fetch needs_review:', reviewError);
+
+  const reviewCount = (review || []).length;
+  const reviewBadge = document.getElementById('boby-review-count');
+  const reviewTotal = document.getElementById('boby-review-total');
+  if (reviewBadge) reviewBadge.textContent = reviewCount;
+  if (reviewTotal) reviewTotal.textContent = reviewCount;
+
+  reviewList.innerHTML = '';
+  (review || []).forEach(ai => {
+    const li = document.createElement('li');
+    const lastCheck = ai.last_verified_at ? new Date(ai.last_verified_at).toLocaleDateString() : 'jamais';
+    li.innerHTML = `<span><strong>${ai.name}</strong> - ${ai.website_url || 'lien manquant'} (dernier check: ${lastCheck})</span>`;
+
+    const okBtn = document.createElement('button');
+    okBtn.textContent = 'Marquer OK';
+    okBtn.addEventListener('click', async () => {
+      okBtn.disabled = true;
+      okBtn.textContent = '⏳ ...';
+      await markReviewOk(ai.id);
+    });
+
+    li.appendChild(okBtn);
+    reviewList.appendChild(li);
+  });
+}
+
+async function fetchBobyRuns() {
+  const tbody = document.querySelector('#boby-runs-table tbody');
+  if (!tbody) return;
+
+  const { data, error } = await supabase
+    .from('boby_runs')
+    .select('ran_at, status, added_count, checked_count, flagged_count')
+    .order('ran_at', { ascending: false })
+    .limit(5);
+
+  tbody.innerHTML = '';
+
+  if (error) {
+    console.error('Erreur fetch boby_runs:', error);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td colspan="5">Aucun historique disponible.</td>`;
+    tbody.appendChild(tr);
+    return;
+  }
+
+  (data || []).forEach(run => {
+    const tr = document.createElement('tr');
+    const date = run.ran_at ? new Date(run.ran_at).toLocaleString('fr-FR') : '-';
+    tr.innerHTML = `
+      <td>${date}</td>
+      <td>${run.status || '-'}</td>
+      <td>${run.added_count || 0}</td>
+      <td>${run.checked_count || 0}</td>
+      <td>${run.flagged_count || 0}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
 // -------------------- INIT --------------------
 document.addEventListener('DOMContentLoaded', async () => {
   const hasAccess = await checkAdminAccess();
@@ -641,6 +795,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   fetchUsers();
   fetchUsersCount();
   fetchAIsCount();
+  fetchBobyDrafts();
+  fetchBobyRuns();
 
   // -------------------- UPLOADS FICHIERS --------------------
   attachUploader(

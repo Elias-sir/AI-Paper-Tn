@@ -389,3 +389,102 @@ button:active {
   min-width: 130px;
   color: #6cf2c2;
 }
+
+/* ── Brouillons BOBY ── */
+#boby-drafts h2 .boby-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  border-radius: 50px;
+  background: rgba(6, 182, 212, 0.15);
+  color: var(--neon-cyan, #06b6d4);
+  vertical-align: middle;
+}
+
+#boby-drafts h2 .boby-badge-warn {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+}
+
+.boby-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-height: 400px;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.boby-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 0.8rem 1rem;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: var(--radius-md, 16px);
+  border: 1px solid rgba(255, 255, 255, 0.03);
+  transition: var(--transition-base, 0.3s ease);
+}
+
+.boby-list li:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(139, 92, 246, 0.08);
+}
+
+.boby-list .boby-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.boby-list li button {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.75rem;
+  border-radius: var(--radius-sm, 8px);
+}
+
+.boby-list .boby-actions button:nth-child(1) {
+  background: rgba(6, 182, 212, 0.15);
+  color: var(--neon-cyan, #06b6d4);
+}
+
+.boby-list .boby-actions button:nth-child(2) {
+  background: rgba(46, 204, 113, 0.15);
+  color: #2ecc71;
+}
+
+.boby-list .boby-actions button:nth-child(3) {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+}
+
+.boby-list li > button {
+  background: rgba(46, 204, 113, 0.15);
+  color: #2ecc71;
+  flex-shrink: 0;
+}
+
+.boby-runs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.boby-runs-table th,
+.boby-runs-table td {
+  text-align: left;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.boby-runs-table th {
+  color: rgba(255, 255, 255, 0.5);
+  font-weight: 600;
+}
+
+.boby-runs-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
